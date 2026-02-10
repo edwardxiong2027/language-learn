@@ -1,0 +1,113 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Helper function to check if user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Helper function to check if user owns the document
+    function isOwner(userId) {
+      return request.auth.uid == userId;
+    }
+
+    // Helper function to check if user is premium
+    function isPremium() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isPremium == true;
+    }
+
+    // Users collection
+    match /users/{userId} {
+      // Users can read their own profile
+      // Anyone can read basic profile info for leaderboards
+      allow read: if isAuthenticated();
+
+      // Users can only create/update their own profile
+      allow create: if isAuthenticated() && isOwner(userId);
+      allow update: if isAuthenticated() && isOwner(userId);
+
+      // Users cannot delete their profile (admin only)
+      allow delete: if false;
+
+      // User's language progress subcollection
+      match /languages/{languageId} {
+        allow read, write: if isAuthenticated() && isOwner(userId);
+      }
+
+      // User's flashcards subcollection
+      match /flashcards/{flashcardId} {
+        allow read, write: if isAuthenticated() && isOwner(userId);
+      }
+
+      // User's achievements subcollection
+      match /achievements/{achievementId} {
+        allow read: if isAuthenticated() && isOwner(userId);
+        allow write: if false; // Server-side only
+      }
+
+      // User's lesson history
+      match /lessonHistory/{lessonId} {
+        allow read, write: if isAuthenticated() && isOwner(userId);
+      }
+    }
+
+    // Lessons collection (public read, admin write)
+    match /lessons/{lessonId} {
+      allow read: if isAuthenticated();
+      allow write: if false; // Admin only via Firebase Admin SDK
+
+      // Lesson exercises
+      match /exercises/{exerciseId} {
+        allow read: if isAuthenticated();
+        allow write: if false;
+      }
+    }
+
+    // Vocabulary collection (public read)
+    match /vocabulary/{wordId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    // Stories collection
+    match /stories/{storyId} {
+      // Free stories are readable by all, premium stories require subscription
+      allow read: if isAuthenticated() && (
+        resource.data.isPremium == false || isPremium()
+      );
+      allow write: if false;
+    }
+
+    // Leaderboards collection
+    match /leaderboards/{leaderboardId} {
+      allow read: if isAuthenticated();
+      allow write: if false; // Updated via Cloud Functions
+    }
+
+    // Daily challenges collection
+    match /dailyChallenges/{challengeId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    // User challenge progress
+    match /userChallenges/{challengeId} {
+      allow read, write: if isAuthenticated() &&
+        request.auth.uid == resource.data.userId;
+    }
+
+    // Subscriptions collection
+    match /subscriptions/{subscriptionId} {
+      allow read: if isAuthenticated() &&
+        request.auth.uid == resource.data.userId;
+      allow write: if false; // Managed via payment webhooks
+    }
+
+    // Feedback collection
+    match /feedback/{feedbackId} {
+      allow create: if isAuthenticated();
+      allow read, update, delete: if false;
+    }
+  }
+}
